@@ -53,6 +53,14 @@ class TestToolRunner:
         assert "https://pivot.example:443" in cmd
         assert "socks" in cmd
 
+    def test_parse_empty_target_with_option_only_args(self, runner):
+        tool = runner.registry.get_tool("nuclei")
+        parsed = runner._parse_tool_command(tool, "", ["-version"])
+
+        assert parsed.executable == "nuclei"
+        assert "-u" not in parsed.args
+        assert parsed.args == ["-disable-update-check", "-version"]
+
     def test_dry_run_unknown_tool(self, runner):
         cmd = runner.dry_run("nonexistent")
         assert "Unknown" in cmd

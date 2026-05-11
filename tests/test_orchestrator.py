@@ -256,7 +256,8 @@ class TestToolOrchestrator:
 
         assert response.error == ""
         _, args = orchestrator.runner.run.call_args.args
-        assert args == ["127.0.0.1", "--script", "safe arg", "-p", "80"]
+        assert args == ["--script", "safe arg", "-p", "80"]
+        assert orchestrator.runner.run.call_args.kwargs["target"] == "127.0.0.1"
 
     @pytest.mark.asyncio
     async def test_execute_rejects_invalid_options_syntax(self, orchestrator):

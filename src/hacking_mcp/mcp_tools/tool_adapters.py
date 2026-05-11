@@ -79,7 +79,7 @@ def _register_one(
                 tool_name=spec.tool_name,
                 target=target,
                 options=options,
-                target_required=spec.target_required,
+                target_required=_target_required_for(tool, spec, kwargs),
                 validate_scope=spec.validate_scope,
                 require_confirmation=spec.requires_confirmation,
                 confirm_authorized=confirm_authorized,
@@ -640,8 +640,16 @@ def _request_parts(
     return target, options, bool(kwargs.get("confirm_authorized", False))
 
 
+def _target_required_for(tool: HackingToolDef, spec: ToolAdapterSpec, kwargs: dict) -> bool:
+    if tool.name == "nuclei" and (kwargs.get("version") or kwargs.get("help")):
+        return False
+    return spec.target_required
+
+
 def _request_target(tool: HackingToolDef, kwargs: dict) -> str:
     target = str(kwargs.get("target") or "")
+    if tool.name == "nuclei" and (kwargs.get("version") or kwargs.get("help")):
+        return ""
     if tool.name == "ddos-script":
         method = str(kwargs.get("method") or "help").strip() or "help"
         return f"{method} {target}".strip()

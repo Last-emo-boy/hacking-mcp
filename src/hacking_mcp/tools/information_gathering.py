@@ -326,7 +326,16 @@ INFORMATION_GATHERING_TOOLS: list[HackingToolDef] = [
         description="Identify websites: CMS, blogging platform, JS libraries, web servers, analytics packages, and more. 1800+ plugins.",
         category="Information Gathering",
         install_commands=["sudo apt-get install -y whatweb"],
-        run_command="cd /usr/share/whatweb && ruby whatweb {target}",
+        run_command=(
+            "ruby -e \"module Kernel; alias_method :hmcp_original_require_relative, "
+            ":require_relative; def require_relative(path); loc = "
+            "caller_locations(1, 1).first; if path == 'lib/messages' and loc and "
+            "loc.absolute_path == '/usr/bin/whatweb'; require "
+            "'/usr/lib/ruby/vendor_ruby/messages'; else; base = loc ? "
+            "File.dirname(loc.absolute_path.to_s) : Dir.pwd; "
+            "require File.expand_path(path, base); end; end; end; "
+            "load '/usr/bin/whatweb'\" -- {target}"
+        ),
         project_url="https://github.com/urbanadventurer/WhatWeb",
         tags=["web", "fingerprint", "cms", "recon", "technology"],
         safety_tier=SafetyTier.SAFE,

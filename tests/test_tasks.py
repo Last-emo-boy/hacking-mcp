@@ -198,7 +198,7 @@ class TestTaskManager:
                 FakeRunner.instances.append(self)
 
             async def run(self, tool_name, args=None, **kwargs):
-                self.target = (args or [""])[0]
+                self.target = kwargs.get("target") or (args or [""])[0]
                 self.started.set()
                 await self.release.wait()
                 return RunResult(

@@ -34,7 +34,7 @@ _KNOWN_FAILURE_HINTS = {
     "whatweb": (
         "WhatWeb failed from the distro wrapper. Reinstall it with "
         "`sudo apt-get install --reinstall whatweb`, or ensure "
-        "`/usr/share/whatweb/whatweb` and its `lib/` directory exist."
+        "`/usr/bin/whatweb` and `/usr/lib/ruby/vendor_ruby/messages.rb` exist."
     ),
     "nuclei": (
         "Nuclei may need local templates. If it hangs while downloading "
@@ -86,6 +86,7 @@ class ToolRunner:
         env: Optional[dict] = None,
         confirm_authorized: bool = False,
         options_before_target: bool = False,
+        target: Optional[str] = None,
     ) -> RunResult:
         """Run a tool safely, adapting to the current OS environment.
 
@@ -114,7 +115,10 @@ class ToolRunner:
             )
 
         args = args or []
-        target = args[0] if args and "{target}" in tool.run_command else ""
+        explicit_target = target is not None
+        target = target or ""
+        if not explicit_target:
+            target = args[0] if args and "{target}" in tool.run_command else ""
 
         # Safety check
         allowed, reason = self.safety.check_tool(tool)
@@ -212,7 +216,12 @@ class ToolRunner:
 
         # Build the command adapted to the execution environment
         if "{target}" in tool.run_command:
-            extra_args = args[1:] if len(args) > 1 else []
+            if explicit_target:
+                extra_args = args
+            elif args:
+                extra_args = args[1:] if len(args) > 1 else []
+            else:
+                extra_args = []
         else:
             extra_args = args
 
@@ -631,7 +640,11 @@ class ToolRunner:
         options_before_target: bool = False,
     ):
         if not options_before_target or "{target}" not in tool.run_command:
-            parsed = parse_command(tool.run_command, target)
+            if not target and extra_args:
+                parsed = parse_command(tool.run_command, "")
+                parsed.args = ToolRunner._drop_empty_target_placeholder(parsed.args)
+            else:
+                parsed = parse_command(tool.run_command, target)
             if extra_args:
                 parsed.args.extend(extra_args)
             return parsed
@@ -654,6 +667,17 @@ class ToolRunner:
                 ordered_args.append(target)
         parsed.args = ordered_args
         return parsed
+
+    @staticmethod
+    def _drop_empty_target_placeholder(args: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for arg in args:
+            if arg != "{target}":
+                cleaned.append(arg)
+                continue
+            if cleaned and cleaned[-1].startswith("-"):
+                cleaned.pop()
+        return cleaned
 
     def get_install_instructions(self, tool_name: str) -> list[str]:
         """Return install commands for a tool (informational only).

@@ -217,8 +217,6 @@ class ToolOrchestrator:
 
         # ── Step 8: Execute ──────────────────────────────────────────
         args = []
-        if request.target:
-            args.append(request.target)
         if request.options:
             try:
                 args.extend(shlex.split(request.options))
@@ -239,6 +237,7 @@ class ToolOrchestrator:
             args,
             confirm_authorized=request.confirm_authorized,
             options_before_target=request.options_before_target,
+            target=request.target,
         )
 
         # ── Step 9: Save to asset manager ────────────────────────────

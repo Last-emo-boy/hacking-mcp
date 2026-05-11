@@ -46,6 +46,32 @@ async def test_second_wave_named_parameters_build_cli_options(registry, safety):
 
 
 @pytest.mark.asyncio
+async def test_nuclei_version_invocation_does_not_require_target(registry, safety):
+    from mcp.server.fastmcp import FastMCP
+    from unittest.mock import AsyncMock, MagicMock
+
+    mcp = FastMCP(name="adapter-test")
+    response = MagicMock()
+    response.format.return_value = "ok"
+    orchestrator = MagicMock()
+    orchestrator.execute = AsyncMock(return_value=response)
+
+    register(mcp, orchestrator, registry, safety)
+    await mcp.call_tool(
+        "security_tool_nuclei",
+        {
+            "version": True,
+        },
+    )
+
+    request = orchestrator.execute.await_args.args[0]
+    assert request.tool_name == "nuclei"
+    assert request.target == ""
+    assert request.options == "-version"
+    assert request.target_required is False
+
+
+@pytest.mark.asyncio
 async def test_httpx_source_reviewed_parameters_build_cli_options(registry, safety):
     from mcp.server.fastmcp import FastMCP
     from unittest.mock import AsyncMock, MagicMock

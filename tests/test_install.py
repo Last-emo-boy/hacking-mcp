@@ -10,6 +10,7 @@ from hacking_mcp.install import (
     InstallStep,
 )
 from hacking_mcp.models import HackingToolDef, InstallRecord, SafetyTier
+from hacking_mcp.models import ToolAvailability
 from hacking_mcp.environment import get_tools_dir
 from hacking_mcp.safety import SafetyPolicy
 
@@ -35,6 +36,16 @@ def install_mgr(mock_runner, mock_registry):
     mgr = InstallManager(mock_runner, mock_registry)
     mgr._state = {}  # Clear any loaded state
     return mgr
+
+
+def mark_available(registry, tool_name):
+    registry._availability[tool_name] = ToolAvailability(
+        tool_name=tool_name,
+        available=True,
+        path="tracked:test",
+        platform_supported=True,
+    )
+    return True
 
 
 class TestInstallCommandParser:
@@ -199,6 +210,9 @@ class TestInstallManager:
     @pytest.mark.asyncio
     async def test_install_success(self, install_mgr, mock_runner):
         """Test successful install with a mock runner."""
+        install_mgr._registry.mark_installed = MagicMock(
+            side_effect=lambda name, **kwargs: mark_available(install_mgr._registry, name)
+        )
         mock_runner.run_raw.return_value = MagicMock(
             return_code=0,
             stdout="Installed successfully",
@@ -221,6 +235,9 @@ class TestInstallManager:
         mock_runner,
     ):
         """Refreshing after one install should re-apply all tracked installs."""
+        install_mgr._registry.mark_installed = MagicMock(
+            side_effect=lambda name, **kwargs: mark_available(install_mgr._registry, name)
+        )
         mock_runner.run_raw.return_value = MagicMock(
             return_code=0,
             stdout="Installed successfully",
@@ -257,6 +274,27 @@ class TestInstallManager:
 
         assert record.installed is False
         assert record.steps_completed < record.steps_total
+
+    @pytest.mark.asyncio
+    async def test_install_success_requires_post_install_availability(
+        self,
+        install_mgr,
+        mock_runner,
+    ):
+        """Completed commands should not persist a ghost install."""
+        mock_runner.run_raw.return_value = MagicMock(
+            return_code=0,
+            stdout="Installed successfully",
+            stderr="",
+            duration_ms=100,
+        )
+        install_mgr._registry.mark_installed = MagicMock(return_value=False)
+
+        record = await install_mgr.install_tool("nmap")
+
+        assert record.installed is False
+        assert "could not be resolved" in record.error
+        assert install_mgr.get_install_status("nmap").installed is False
 
     @pytest.mark.asyncio
     async def test_already_installed(self, install_mgr):
@@ -321,6 +359,9 @@ class TestInstallManager:
             stderr="",
             duration_ms=100,
         )
+        mgr._registry.mark_installed = MagicMock(
+            side_effect=lambda name, **kwargs: mark_available(mgr._registry, name)
+        )
 
         record = await mgr.install_tool("slowloris", confirm_policy_blocked=True)
 
@@ -345,6 +386,9 @@ class TestInstallMcpTools:
             stdout="Installed successfully",
             stderr="",
             duration_ms=100,
+        )
+        install_mgr._registry.mark_installed = MagicMock(
+            side_effect=lambda name, **kwargs: mark_available(install_mgr._registry, name)
         )
         mcp = FastMCP(name="install-test")
         register(mcp, install_mgr, mock_registry)

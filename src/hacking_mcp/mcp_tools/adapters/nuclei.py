@@ -6,6 +6,8 @@ from hacking_mcp.mcp_tools.adapters.helpers import add_bool, add_value
 
 def parameters() -> list[AdapterParameterSpec]:
     return [
+        AdapterParameterSpec("version", bool, False, "Print nuclei version and exit."),
+        AdapterParameterSpec("help", bool, False, "Print nuclei help and exit."),
         AdapterParameterSpec("severity", str, "", "Comma-separated severities, for example critical,high."),
         AdapterParameterSpec("tags", str, "", "Comma-separated nuclei template tags."),
         AdapterParameterSpec("template_path", str, "", "Template file or directory path."),
@@ -21,6 +23,10 @@ def parameters() -> list[AdapterParameterSpec]:
 
 def build_options(kwargs: dict) -> list[str]:
     tokens: list[str] = []
+    if kwargs.get("version"):
+        return ["-version"]
+    if kwargs.get("help"):
+        return ["-h"]
     if not kwargs.get("allow_update_check"):
         tokens.append("-disable-update-check")
     add_value(tokens, kwargs, "severity", "-severity")

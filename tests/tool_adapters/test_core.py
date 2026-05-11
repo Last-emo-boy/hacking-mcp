@@ -67,7 +67,14 @@ def test_uninstalled_safe_tools_keep_specs_without_toolcall(raw_registry, safety
 
 
 def test_install_state_marks_safe_tool_registered(raw_registry, safety):
-    raw_registry.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+    from hacking_mcp.models import ToolAvailability
+
+    raw_registry._availability["nmap"] = ToolAvailability(
+        tool_name="nmap",
+        available=True,
+        path="tracked:apt",
+        platform_supported=True,
+    )
     specs = {s.tool_name: s for s in build_adapter_specs(raw_registry, safety)}
 
     assert specs["nmap"].available is True

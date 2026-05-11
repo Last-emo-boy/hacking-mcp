@@ -172,7 +172,8 @@ class TestToolRegistry:
     def test_whatweb_runs_from_shared_package_directory(self, registry):
         tool = registry.get_tool("whatweb")
 
-        assert tool.run_command == "cd /usr/share/whatweb && ruby whatweb {target}"
+        assert "load '/usr/bin/whatweb'" in tool.run_command
+        assert "/usr/lib/ruby/vendor_ruby/messages" in tool.run_command
 
     def test_list_categories_structure(self, registry):
         """Each category info should have required fields."""
@@ -398,7 +399,21 @@ class TestToolRegistry:
         assert "$HOME/go/bin" in shell
         assert "Gem.user_dir" in shell
 
-    def test_apply_install_state_marks_installed_tools_available(self, registry):
+    def test_wsl_probe_commands_are_chunked_under_windows_limit(self):
+        import hacking_mcp.registry as registry_mod
+
+        commands = [f"if command -v item{i}; then echo item{i}; fi" for i in range(2000)]
+        chunks = registry_mod._chunk_shell_commands(commands)
+
+        assert len(chunks) > 1
+        assert all(len(chunk) <= registry_mod._WSL_PROBE_CHUNK_SIZE for chunk in chunks)
+        assert "command -v item0" in chunks[0]
+        assert f"echo item1999" in chunks[-1]
+        assert all("if command -v" in chunk for chunk in chunks)
+
+    def test_apply_install_state_marks_installed_tools_available(self, registry, monkeypatch):
+        monkeypatch.setattr(registry, "_verify_tracked_install", lambda tool: True)
+
         applied = registry.apply_install_state({
             "host2ip": {"installed": True, "method": "apt"},
             "missing-tool": {"installed": True, "method": "apt"},
@@ -409,3 +424,104 @@ class TestToolRegistry:
         avail = registry.get_availability("host2ip", resolve=False)
         assert avail.available is True
         assert avail.path == "tracked:apt"
+
+    def test_apply_install_state_skips_stale_tracked_installs(self, monkeypatch):
+        """Persisted state must not expose a missing WSL binary as installed."""
+        import subprocess
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+        monkeypatch.setattr(
+            registry_mod.subprocess,
+            "run",
+            lambda *args, **kwargs: subprocess.CompletedProcess(
+                args=args,
+                returncode=1,
+                stdout=b"",
+                stderr=b"",
+            ),
+        )
+
+        reg = ToolRegistry()
+        applied = reg.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+
+        assert applied == 0
+        assert reg.is_available("nmap", resolve=False) is False
+
+    def test_apply_install_state_marks_verified_tracked_installs(self, monkeypatch):
+        import subprocess
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+        monkeypatch.setattr(
+            registry_mod.subprocess,
+            "run",
+            lambda *args, **kwargs: subprocess.CompletedProcess(
+                args=args,
+                returncode=0,
+                stdout=b"/usr/bin/nmap\n",
+                stderr=b"",
+            ),
+        )
+
+        reg = ToolRegistry()
+        applied = reg.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+
+        assert applied == 1
+        avail = reg.get_availability("nmap", resolve=False)
+        assert avail.available is True
+        assert avail.path == "tracked:apt"
+
+    def test_wsl_batch_scan_recognizes_ubuntu_whatweb_wrapper(self, monkeypatch):
+        import subprocess
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+        def fake_run(args, **kwargs):
+            stdout = b"ruby:/usr/bin/ruby\npath=/usr/bin/whatweb:/usr/bin/whatweb\n"
+            return subprocess.CompletedProcess(args=args, returncode=0, stdout=stdout, stderr=b"")
+
+        monkeypatch.setattr(registry_mod.subprocess, "run", fake_run)
+
+        reg = ToolRegistry()
+        avail = reg.get_availability("whatweb")
+
+        assert avail.available is True
+        assert avail.path == "wsl:/usr/bin/whatweb"

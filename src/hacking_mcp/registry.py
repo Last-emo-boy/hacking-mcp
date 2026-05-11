@@ -26,6 +26,28 @@ logger = logging.getLogger("hacking-mcp.registry")
 
 # Module-level cache for batch WSL scan results (shared across ToolRegistry instances)
 _wsl_commands_cache: Optional[tuple[set[str], dict[str, str]]] = None
+_WSL_PROBE_CHUNK_SIZE = 12000
+
+
+def _chunk_shell_commands(commands: list[str]) -> list[str]:
+    """Group shell probes under Windows command limits."""
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for command in commands:
+        part = command.strip()
+        if not part:
+            continue
+        extra = len(part) + (2 if current else 0)
+        if current and current_len + extra > _WSL_PROBE_CHUNK_SIZE:
+            chunks.append("; ".join(current))
+            current = []
+            current_len = 0
+        current.append(part)
+        current_len += extra
+    if current:
+        chunks.append("; ".join(current))
+    return chunks
 
 from hacking_mcp.tools.information_gathering import INFORMATION_GATHERING_TOOLS
 from hacking_mcp.tools.web_attack import WEB_ATTACK_TOOLS
@@ -240,7 +262,6 @@ class ToolRegistry:
             if avail and avail.available:
                 continue  # Already found natively
 
-            exe = tool.executable
             if self._tool_available_in_wsl(tool, wsl_cmds, wsl_paths):
                 self._availability[name] = ToolAvailability(
                     tool_name=name,
@@ -268,7 +289,9 @@ class ToolRegistry:
         for tool in self._tools.values():
             if "linux" in tool.supported_os and tool.run_command:
                 parsed = parse_command(tool.run_command)
-                executables.add(tool.executable)
+                executables.add(parsed.executable or tool.executable)
+                if tool.name == "whatweb":
+                    dirs.add("/usr/bin/whatweb")
                 if parsed.chdir:
                     dirs.add(self._resolve_tool_chdir_wsl(parsed.chdir))
                 module_name = self._python_module_name(parsed)
@@ -281,22 +304,22 @@ class ToolRegistry:
 
         # Build a shell command that checks all executables at once
         # Output format: "cmd:/path/to/cmd" for found tools
-        checks = "; ".join(
+        probes = [
             "if command -v {exe} >/dev/null 2>&1; "
             'then printf "%s:" {label}; command -v {exe}; fi'.format(
                 exe=shlex.quote(exe),
                 label=shlex.quote(exe),
             )
             for exe in sorted(executables)
-        )
-        dir_checks = "; ".join(
-            'if [ -d {path} ]; then printf "%s:%s\\n" {label} {path}; fi'.format(
+        ]
+        probes.extend(
+            'if [ -d {path} ] || [ -f {path} ]; then printf "%s:%s\\n" {label} {path}; fi'.format(
                 path=shlex.quote(path),
-                label=shlex.quote(f"dir={path}"),
+                label=shlex.quote(self._wsl_path_key(path)),
             )
             for path in sorted(dirs)
         )
-        module_checks = "; ".join(
+        probes.extend(
             (
                 "if {python} -c {code} >/dev/null 2>&1; "
                 'then printf "%s:%s\\n" {label} {module}; fi'
@@ -310,32 +333,8 @@ class ToolRegistry:
             )
             for python, module in sorted(python_modules)
         )
-        if checks and dir_checks:
-            checks = f"{checks}; {dir_checks}"
-        elif dir_checks:
-            checks = dir_checks
-        if checks and module_checks:
-            checks = f"{checks}; {module_checks}"
-        elif module_checks:
-            checks = module_checks
-        checks = with_wsl_user_path(checks)
         try:
-            result = subprocess.run(
-                ["wsl", "bash", "-c", checks],
-                capture_output=True,
-                timeout=60,
-            )
-            commands: set[str] = set()
-            paths: dict[str, str] = {}
-            if result.stdout:
-                text = _decode_wsl_output(result.stdout)
-                for line in text.strip().split("\n"):
-                    line = line.strip()
-                    if ":" in line:
-                        cmd, path = line.split(":", 1)
-                        if cmd and path:
-                            commands.add(cmd)
-                            paths[cmd] = f"wsl:{path}"
+            commands, paths = self._run_wsl_probe_chunks(probes)
             _wsl_commands_cache = (commands, paths)
             return _wsl_commands_cache
         except subprocess.TimeoutExpired:
@@ -344,6 +343,29 @@ class ToolRegistry:
         except (OSError, FileNotFoundError):
             _wsl_commands_cache = (set(), {})
             return _wsl_commands_cache
+
+    def _run_wsl_probe_chunks(self, probes: list[str]) -> tuple[set[str], dict[str, str]]:
+        """Run WSL availability probes in chunks to avoid Windows command limits."""
+        commands: set[str] = set()
+        paths: dict[str, str] = {}
+        for chunk in _chunk_shell_commands(probes):
+            result = subprocess.run(
+                ["wsl", "bash", "-c", with_wsl_user_path(chunk)],
+                capture_output=True,
+                timeout=60,
+            )
+            if not result.stdout:
+                continue
+            text = _decode_wsl_output(result.stdout)
+            for line in text.strip().split("\n"):
+                line = line.strip()
+                if ":" not in line:
+                    continue
+                cmd, path = line.split(":", 1)
+                if cmd and path:
+                    commands.add(cmd)
+                    paths[cmd] = f"wsl:{path}"
+        return commands, paths
 
     def _tool_available_in_wsl(
         self,
@@ -360,9 +382,11 @@ class ToolRegistry:
         exe = parsed.executable or tool.executable
         if exe not in wsl_cmds:
             return False
+        if tool.name == "whatweb" and self._wsl_path_key("/usr/bin/whatweb") not in wsl_cmds:
+            return False
         if parsed.chdir:
             key = self._wsl_chdir_key(parsed.chdir)
-            if key not in wsl_cmds:
+            if not (self._wsl_path_keys(self._resolve_tool_chdir_wsl(parsed.chdir)) & wsl_cmds):
                 return False
         module_name = self._python_module_name(parsed)
         if module_name and self._wsl_python_module_key(exe, module_name) not in wsl_cmds:
@@ -373,13 +397,29 @@ class ToolRegistry:
         """Build a human-readable WSL availability path for a tool."""
         parsed = parse_command(tool.run_command)
         exe = parsed.executable or tool.executable
+        if tool.name == "whatweb":
+            key = self._wsl_path_key("/usr/bin/whatweb")
+            return wsl_paths.get(key, "wsl:/usr/bin/whatweb")
         if parsed.chdir:
-            key = self._wsl_chdir_key(parsed.chdir)
+            key = next(
+                (
+                    item for item in self._wsl_path_keys(self._resolve_tool_chdir_wsl(parsed.chdir))
+                    if item in wsl_paths
+                ),
+                self._wsl_chdir_key(parsed.chdir),
+            )
             return wsl_paths.get(key, f"wsl:{parsed.chdir}")
         return wsl_paths.get(exe, f"wsl:{exe}")
 
     def _wsl_chdir_key(self, chdir: str) -> str:
-        return f"dir={self._resolve_tool_chdir_wsl(chdir)}"
+        return self._wsl_path_key(self._resolve_tool_chdir_wsl(chdir))
+
+    @staticmethod
+    def _wsl_path_key(path: str) -> str:
+        return f"path={path}"
+
+    def _wsl_path_keys(self, path: str) -> set[str]:
+        return {self._wsl_path_key(path), f"dir={path}"}
 
     def _wsl_python_module_key(self, python_executable: str, module_name: str) -> str:
         return f"py={python_executable}:{module_name}"
@@ -413,8 +453,14 @@ class ToolRegistry:
             return bool(Path(chdir).is_dir())
         return bool((get_tools_dir() / chdir).is_dir())
 
-    def mark_installed(self, name: str, *, source: str = "install-state") -> bool:
-        """Trust persisted install state as a fast startup availability signal."""
+    def mark_installed(
+        self,
+        name: str,
+        *,
+        source: str = "install-state",
+        verify: bool = True,
+    ) -> bool:
+        """Use persisted install state as a startup hint after light verification."""
         tool = self._tools.get(name)
         if not tool or not tool.run_command:
             return False
@@ -425,6 +471,9 @@ class ToolRegistry:
 
         if current and current.available:
             return True
+
+        if verify and not self._verify_tracked_install(tool):
+            return False
 
         self._availability[name] = ToolAvailability(
             tool_name=name,
@@ -449,6 +498,55 @@ class ToolRegistry:
             if self.mark_installed(name, source=method or "install-state"):
                 applied += 1
         return applied
+
+    def _verify_tracked_install(self, tool: HackingToolDef) -> bool:
+        """Confirm a tracked install still resolves before exposing its toolcall.
+
+        This is intentionally per-tool and lightweight. It avoids trusting stale
+        install state while still avoiding the full lazy WSL scan during server
+        startup.
+        """
+        parsed = parse_command(tool.run_command)
+        env = detect_environment()
+
+        if env.backend == ExecBackend.WSL2 and "linux" in tool.supported_os:
+            exe = parsed.executable or tool.executable
+            checks: list[str] = []
+            if exe:
+                checks.append(f"command -v {shlex.quote(exe)} >/dev/null 2>&1")
+            if tool.name == "whatweb":
+                checks.append("test -f /usr/bin/whatweb")
+            if parsed.chdir:
+                checks.append(f"test -d {shlex.quote(self._resolve_tool_chdir_wsl(parsed.chdir))}")
+            module_name = self._python_module_name(parsed)
+            if module_name:
+                checks.append(
+                    "{python} -c {code} >/dev/null 2>&1".format(
+                        python=shlex.quote(exe),
+                        code=shlex.quote(
+                            "import importlib.util, sys; "
+                            f"sys.exit(0 if importlib.util.find_spec({module_name!r}) else 1)"
+                        ),
+                    )
+                )
+            if not checks:
+                return False
+            command = with_wsl_user_path(" && ".join(checks))
+            try:
+                result = subprocess.run(
+                    ["wsl", "bash", "-c", command],
+                    capture_output=True,
+                    timeout=10,
+                )
+                return result.returncode == 0
+            except (subprocess.TimeoutExpired, OSError, FileNotFoundError):
+                return False
+
+        if self._system in tool.supported_os:
+            exe = parsed.executable or tool.executable
+            return bool(exe and shutil.which(exe) and self._tool_chdir_exists_native(tool))
+
+        return False
 
     def get_tool(self, name: str) -> Optional[HackingToolDef]:
         """Get a tool definition by name."""

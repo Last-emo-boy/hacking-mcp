@@ -64,8 +64,14 @@ async def test_uninstalled_tools_are_not_registered_as_toolcalls(raw_registry, s
 async def test_installed_state_tools_are_registered_as_toolcalls(raw_registry, safety):
     from mcp.server.fastmcp import FastMCP
     from unittest.mock import AsyncMock, MagicMock
+    from hacking_mcp.models import ToolAvailability
 
-    raw_registry.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+    raw_registry._availability["nmap"] = ToolAvailability(
+        tool_name="nmap",
+        available=True,
+        path="tracked:apt",
+        platform_supported=True,
+    )
     mcp = FastMCP(name="adapter-test")
     orchestrator = MagicMock()
     orchestrator.execute = AsyncMock()
@@ -187,6 +193,8 @@ async def test_adapter_schema_includes_tool_specific_parameters(registry, safety
 
     nuclei_schema = tools["security_tool_nuclei"].inputSchema["properties"]
     assert {
+        "version",
+        "help",
         "workflows",
         "exclude_templates",
         "headless",

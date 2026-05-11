@@ -764,6 +764,25 @@ class InstallManager:
 
         # Refresh registry availability
         self._registry.refresh()
+        if not self._registry.mark_installed(tool_name, source=primary_method):
+            error_msg = (
+                "Install commands completed, but the tool could not be resolved on PATH "
+                "or its expected runtime location. Restart WSL or check the install output."
+            )
+            self._state[tool_name].update({
+                "installed": False,
+                "error": error_msg,
+            })
+            self._save_state()
+            return InstallRecord(
+                tool_name=tool_name,
+                installed=False,
+                method=primary_method,
+                error=error_msg,
+                steps_completed=completed,
+                steps_total=len(all_steps),
+            )
+
         self._registry.apply_install_state(self._state)
 
         return InstallRecord(

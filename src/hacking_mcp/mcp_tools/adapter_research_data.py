@@ -1443,6 +1443,8 @@ SOURCE_REVIEWED_TOOLS: dict[str, SourceReview] = {
             "headless",
             "interactsh",
             "allow_update_check",
+            "version",
+            "help",
         ),
     ),
     "ffuf": SourceReview(
