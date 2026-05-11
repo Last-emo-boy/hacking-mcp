@@ -106,7 +106,8 @@ GENERIC_MODULES = {
 
 
 def parameters_for(tool_name: str) -> list[AdapterParameterSpec]:
-    from hacking_mcp.mcp_tools.tool_adapters import ToolAdapterSpec, _adapter_parameters
+    from hacking_mcp.mcp_tools.adapter_specs import ToolAdapterSpec
+    from hacking_mcp.mcp_tools.tool_adapters import _adapter_parameters
 
     tool = _tool_by_name(tool_name)
     ai_help = build_ai_help(tool)
