@@ -8,7 +8,9 @@ CLOUD_SECURITY_TOOLS: list[HackingToolDef] = [
         title="Prowler (Cloud Security Scanner)",
         description="Open-source security tool for AWS, Azure, GCP, and Kubernetes assessments.",
         category="Cloud Security",
-        install_commands=["pip install --user prowler"],
+        install_commands=[
+            "python3 -m pip install --user 'prowler<5' 'pydantic<2'",
+        ],
         run_command="prowler {target}",
         project_url="https://github.com/prowler-cloud/prowler",
         tags=["cloud", "aws", "azure", "gcp", "kubernetes", "compliance"],

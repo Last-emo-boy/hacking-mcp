@@ -127,6 +127,31 @@ class TestToolOrchestrator:
         assert "not a reconnaissance tool" in response.error.lower()
 
     @pytest.mark.asyncio
+    async def test_toolsley_is_allowed_as_forensics_tool(self, orchestrator):
+        orchestrator.registry.is_available = MagicMock(return_value=True)
+        orchestrator.runner.run = AsyncMock(return_value=RunResult(
+            tool_name="toolsley",
+            command=["python3"],
+            return_code=0,
+            stdout="hash",
+            stderr="",
+            duration_ms=10,
+        ))
+
+        response = await orchestrator.execute(
+            ToolRequest(
+                tool_name="toolsley",
+                target="hello",
+                allowed_tools={"toolsley"},
+                category_label="forensics",
+                validate_scope=False,
+            )
+        )
+
+        assert response.error == ""
+        orchestrator.runner.run.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_execute_missing_target(self, orchestrator):
         response = await orchestrator.execute(
             ToolRequest(

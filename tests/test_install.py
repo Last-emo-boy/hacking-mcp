@@ -327,3 +327,34 @@ class TestInstallManager:
         assert record.installed is True
         assert safety.check_tool(mock_registry.get_tool("slowloris"))[0] is False
         mock_runner.run_raw.assert_called()
+
+
+class TestInstallMcpTools:
+    @pytest.mark.asyncio
+    async def test_install_tool_success_mentions_tool_list_restart(
+        self,
+        install_mgr,
+        mock_runner,
+        mock_registry,
+    ):
+        from mcp.server.fastmcp import FastMCP
+        from hacking_mcp.mcp_tools.install_tools import register
+
+        mock_runner.run_raw.return_value = MagicMock(
+            return_code=0,
+            stdout="Installed successfully",
+            stderr="",
+            duration_ms=100,
+        )
+        mcp = FastMCP(name="install-test")
+        register(mcp, install_mgr, mock_registry)
+
+        _, metadata = await mcp.call_tool(
+            "security_install_tool",
+            {"tool_name": "nmap"},
+        )
+
+        result = metadata["result"]
+        assert "installed successfully" in result
+        assert "Restart the MCP server/client" in result
+        assert "grouped `security_run_*` endpoints" in result

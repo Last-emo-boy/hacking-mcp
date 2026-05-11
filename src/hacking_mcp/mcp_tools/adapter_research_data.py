@@ -1427,7 +1427,7 @@ SOURCE_REVIEWED_TOOLS: dict[str, SourceReview] = {
         note=(
             "Reviewed against official ProjectDiscovery Nuclei docs for "
             "template path/workflow, tags, severity, rate-limit, proxy, "
-            "headless, and exclude-template flags."
+            "headless, update-check, and exclude-template flags."
         ),
         references=(
             "https://docs.projectdiscovery.io/opensource/nuclei/running",
@@ -1442,6 +1442,7 @@ SOURCE_REVIEWED_TOOLS: dict[str, SourceReview] = {
             "exclude_templates",
             "headless",
             "interactsh",
+            "allow_update_check",
         ),
     ),
     "ffuf": SourceReview(

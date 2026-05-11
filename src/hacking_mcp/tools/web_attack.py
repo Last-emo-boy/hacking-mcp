@@ -97,9 +97,8 @@ WEB_ATTACK_TOOLS: list[HackingToolDef] = [
         category="Web Attack",
         install_commands=[
             "go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest",
-            "nuclei -update-templates",
         ],
-        run_command="nuclei -u {target}",
+        run_command="nuclei -disable-update-check -u {target}",
         project_url="https://github.com/projectdiscovery/nuclei",
         tags=["web", "scanner", "vuln", "template", "fast"],
         safety_tier=SafetyTier.SAFE,

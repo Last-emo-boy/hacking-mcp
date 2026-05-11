@@ -15,11 +15,14 @@ def parameters() -> list[AdapterParameterSpec]:
         AdapterParameterSpec("exclude_templates", str, "", "Comma-separated templates to exclude."),
         AdapterParameterSpec("headless", bool, False, "Enable headless browser templates."),
         AdapterParameterSpec("interactsh", bool, False, "Enable interactsh/OAST interaction support."),
+        AdapterParameterSpec("allow_update_check", bool, False, "Allow nuclei to check for updates during this run."),
     ]
 
 
 def build_options(kwargs: dict) -> list[str]:
     tokens: list[str] = []
+    if not kwargs.get("allow_update_check"):
+        tokens.append("-disable-update-check")
     add_value(tokens, kwargs, "severity", "-severity")
     add_value(tokens, kwargs, "tags", "-tags")
     add_value(tokens, kwargs, "template_path", "-t")

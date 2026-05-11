@@ -186,9 +186,13 @@ async def test_adapter_schema_includes_tool_specific_parameters(registry, safety
     }.issubset(amass_schema)
 
     nuclei_schema = tools["security_tool_nuclei"].inputSchema["properties"]
-    assert {"workflows", "exclude_templates", "headless", "interactsh"}.issubset(
-        nuclei_schema
-    )
+    assert {
+        "workflows",
+        "exclude_templates",
+        "headless",
+        "interactsh",
+        "allow_update_check",
+    }.issubset(nuclei_schema)
 
     harvester_schema = tools["security_tool_theharvester"].inputSchema["properties"]
     assert {

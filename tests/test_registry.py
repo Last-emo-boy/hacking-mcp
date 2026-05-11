@@ -157,6 +157,23 @@ class TestToolRegistry:
         cmds = registry.get_install_commands("host2ip")
         assert cmds == ["sudo apt-get install -y python3"]
 
+    def test_nuclei_install_does_not_download_templates_by_default(self, registry):
+        cmds = registry.get_install_commands("nuclei")
+
+        assert cmds == [
+            "go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest"
+        ]
+
+    def test_prowler_install_pins_python_compatible_dependencies(self, registry):
+        cmds = registry.get_install_commands("prowler")
+
+        assert cmds == ["python3 -m pip install --user 'prowler<5' 'pydantic<2'"]
+
+    def test_whatweb_runs_from_shared_package_directory(self, registry):
+        tool = registry.get_tool("whatweb")
+
+        assert tool.run_command == "cd /usr/share/whatweb && ruby whatweb {target}"
+
     def test_list_categories_structure(self, registry):
         """Each category info should have required fields."""
         cats = registry.list_categories()

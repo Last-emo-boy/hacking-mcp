@@ -30,6 +30,26 @@ from hacking_mcp.command import (
 
 logger = logging.getLogger("hacking-mcp.runner")
 
+_KNOWN_FAILURE_HINTS = {
+    "whatweb": (
+        "WhatWeb failed from the distro wrapper. Reinstall it with "
+        "`sudo apt-get install --reinstall whatweb`, or ensure "
+        "`/usr/share/whatweb/whatweb` and its `lib/` directory exist."
+    ),
+    "nuclei": (
+        "Nuclei may need local templates. If it hangs while downloading "
+        "templates from GitHub, configure a proxy or run "
+        "`nuclei -update-templates` once in WSL after network access works. "
+        "Use `-disable-update-check` for offline scans with existing templates."
+    ),
+    "prowler": (
+        "Prowler currently has compatibility issues in some Python 3.14 "
+        "environments. Install it in WSL with Python 3.10-3.12, for example "
+        "`python3.12 -m venv ~/.hacking-mcp/venvs/prowler && "
+        "~/.hacking-mcp/venvs/prowler/bin/pip install 'prowler<5' 'pydantic<2'`."
+    ),
+}
+
 # Lazy-initialized environment
 _env: Optional[Environment] = None
 
@@ -258,6 +278,12 @@ class ToolRunner:
             max_bytes = self.safety.max_output_bytes
             stdout = stdout_bytes.decode("utf-8", errors="replace")[:max_bytes]
             stderr = stderr_bytes.decode("utf-8", errors="replace")[:max_bytes]
+            stderr = self._append_known_failure_hint(
+                tool_name,
+                stderr,
+                proc.returncode if proc.returncode is not None else -1,
+                timed_out=timed_out,
+            )
 
             return RunResult(
                 tool_name=tool_name,
@@ -323,6 +349,36 @@ class ToolRunner:
             return True
         # On macOS — no WSL2 fallback, only native + explicitly supported
         return False
+
+    @staticmethod
+    def _append_known_failure_hint(
+        tool_name: str,
+        stderr: str,
+        return_code: int,
+        *,
+        timed_out: bool = False,
+    ) -> str:
+        hint = _KNOWN_FAILURE_HINTS.get(tool_name)
+        if not hint:
+            return stderr
+
+        should_hint = timed_out or return_code != 0
+        lower_stderr = stderr.lower()
+        if tool_name == "nuclei" and not timed_out and "template" not in lower_stderr:
+            should_hint = False
+        if tool_name == "prowler" and "pydantic" not in lower_stderr and "configerror" not in lower_stderr:
+            should_hint = False
+        if tool_name == "whatweb" and "loaderror" not in lower_stderr and "lib/messages" not in lower_stderr:
+            should_hint = False
+        if not should_hint:
+            return stderr
+
+        suffix = f"\n\n[hacking-mcp hint] {hint}"
+        if not stderr:
+            return suffix.strip()
+        if hint in stderr:
+            return stderr
+        return stderr + suffix
 
     def kill_current(self) -> None:
         """Kill the currently running subprocess, if any."""

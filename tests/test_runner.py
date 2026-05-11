@@ -173,3 +173,21 @@ class TestToolRunner:
         assert "$HOME/.local/bin" in captured["shell_cmd"]
         assert "$HOME/go/bin" in captured["shell_cmd"]
         assert "Gem.user_dir" in captured["shell_cmd"]
+
+    def test_known_failure_hints(self):
+        assert "Python 3.10-3.12" in ToolRunner._append_known_failure_hint(
+            "prowler",
+            "pydantic.errors.ConfigError: unable to infer type",
+            1,
+        )
+        assert "nuclei -update-templates" in ToolRunner._append_known_failure_hint(
+            "nuclei",
+            "",
+            -1,
+            timed_out=True,
+        )
+        assert "apt-get install --reinstall whatweb" in ToolRunner._append_known_failure_hint(
+            "whatweb",
+            "cannot load such file -- /usr/bin/lib/messages (LoadError)",
+            1,
+        )

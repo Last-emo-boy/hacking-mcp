@@ -41,7 +41,7 @@ async def test_second_wave_named_parameters_build_cli_options(registry, safety):
     request = orchestrator.execute.await_args.args[0]
     assert request.tool_name == "nuclei"
     assert request.options == (
-        "-severity critical,high -tags exposure -w workflows/ -headless"
+        "-disable-update-check -severity critical,high -tags exposure -w workflows/ -headless"
     )
 
 

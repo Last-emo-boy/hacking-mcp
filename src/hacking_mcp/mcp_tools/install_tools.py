@@ -6,6 +6,15 @@ from hacking_mcp.install import InstallManager
 from hacking_mcp.registry import ToolRegistry
 
 
+async def _ctx_info(ctx: Context | None, message: str) -> None:
+    if not ctx:
+        return
+    try:
+        await ctx.info(message)
+    except ValueError:
+        return
+
+
 def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
     @mcp.tool(
         name="security_bootstrap_wsl",
@@ -75,7 +84,7 @@ def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
         ]
 
         if ctx:
-            await ctx.info(f"Installing {tool_name} ({len(tool.install_commands)} steps)...")
+            await _ctx_info(ctx, f"Installing {tool_name} ({len(tool.install_commands)} steps)...")
 
         try:
             record = await install_mgr.install_tool(
@@ -89,8 +98,14 @@ def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
             lines.append(f"✅ **{tool_name} installed successfully!**")
             lines.append(f"**Method:** {record.method}")
             lines.append(f"**Steps completed:** {record.steps_completed}/{record.steps_total}")
+            lines.append(
+                "\nDedicated `security_tool_*` endpoints are registered when the MCP "
+                "client starts. Restart the MCP server/client if this tool's "
+                "dedicated endpoint is not visible yet; grouped `security_run_*` "
+                "endpoints can use the updated install state immediately."
+            )
             if ctx:
-                await ctx.info(f"{tool_name} installed successfully")
+                await _ctx_info(ctx, f"{tool_name} installed successfully")
         else:
             lines.append(f"❌ **Install failed** ({record.steps_completed}/{record.steps_total} steps complete)")
             if record.error:
@@ -188,6 +203,6 @@ def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
         success = await install_mgr.uninstall_tool(tool_name)
         if success:
             if ctx:
-                await ctx.info(f"{tool_name} uninstalled")
+                await _ctx_info(ctx, f"{tool_name} uninstalled")
             return f"✅ '{tool_name}' has been uninstalled."
         return f"❌ Failed to uninstall '{tool_name}'."
