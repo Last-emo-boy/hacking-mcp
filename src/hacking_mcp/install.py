@@ -495,7 +495,12 @@ class InstallManager:
         self._bootstrap_done = True
         return ""
 
-    async def install_tool(self, tool_name: str) -> InstallRecord:
+    async def install_tool(
+        self,
+        tool_name: str,
+        *,
+        confirm_policy_blocked: bool = False,
+    ) -> InstallRecord:
         """Install a tool by executing its install_commands.
 
         Steps:
@@ -517,11 +522,14 @@ class InstallManager:
 
         if self._safety:
             allowed, reason = self._safety.check_tool(tool)
-            if not allowed:
+            if not allowed and not confirm_policy_blocked:
                 return InstallRecord(
                     tool_name=tool_name,
                     installed=False,
-                    error=f"Installation blocked by safety policy: {reason}",
+                    error=(
+                        "Installation requires explicit confirmation because "
+                        f"the tool is blocked for execution by safety policy: {reason}"
+                    ),
                 )
 
         # Ensure WSL has basic tools after the tool is known and allowed.

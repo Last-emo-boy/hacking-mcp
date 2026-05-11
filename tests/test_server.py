@@ -36,28 +36,30 @@ class TestServerCreation:
         assert "nmap" in cmd
 
     @pytest.mark.asyncio
-    async def test_per_tool_adapters_registered(self):
-        """Server should expose a dedicated adapter for every registry tool."""
-        from hacking_mcp.server import create_server, registry
+    async def test_per_tool_adapters_register_only_available_toolcalls(self):
+        """Server should expose dedicated toolcalls only for registered adapters."""
+        from hacking_mcp.server import create_server, registry, safety
+        from hacking_mcp.mcp_tools.tool_adapters import build_adapter_specs
 
         server = create_server()
         names = {tool.name for tool in await server.list_tools()}
         adapter_names = {name for name in names if name.startswith("security_tool_")}
+        specs = build_adapter_specs(registry, safety)
+        registered = {spec.mcp_name for spec in specs if spec.registered}
 
-        assert "security_tool_nmap" in names
-        assert "security_tool_sqlmap" in names
-        assert "security_tool_vegil" in names
+        assert adapter_names == registered
+        assert "security_tool_vegil" not in names
         assert "security_run_recon" in names
         assert "security_list_tool_adapters" in names
         assert "security_get_tool_adapter_info" in names
         assert "security_preview_tool_adapter" in names
         assert "security_audit_tool_adapters" in names
         assert "security_get_adapter_research_status" in names
-        assert len(adapter_names) == len(registry.get_tool_names())
+        assert len(adapter_names) <= len(registry.get_tool_names())
 
     @pytest.mark.asyncio
     async def test_tool_adapter_inventory_reports_coverage(self):
-        """Adapter inventory should summarize executable and policy-only coverage."""
+        """Adapter inventory should summarize registered and unavailable coverage."""
         from hacking_mcp.server import create_server
 
         server = create_server()
@@ -68,9 +70,10 @@ class TestServerCreation:
 
         result = metadata["result"]
         assert "Total adapters: 184" in result
-        assert "Executable adapters: 121" in result
-        assert "Policy/info-only adapters: 63" in result
-        assert "policy/info-only" in result
+        assert "Registered toolcall endpoints:" in result
+        assert "Executable library adapters:" in result
+        assert "Policy-blocked adapters:" in result
+        assert "policy-blocked" in result
         assert "params:" in result
         assert content
 
@@ -91,19 +94,21 @@ class TestServerCreation:
 
         assert "**Endpoint:** `security_tool_nmap`" in nmap_metadata["result"]
         assert "`ports`" in nmap_metadata["result"]
-        assert "**Execution:** executable" in nmap_metadata["result"]
+        assert "**Execution:**" in nmap_metadata["result"]
+        assert "**Toolcall registered:**" in nmap_metadata["result"]
         assert "## Example Arguments" in nmap_metadata["result"]
         assert '"ports": "80,443"' in nmap_metadata["result"]
 
         assert "**Endpoint:** `security_tool_vegil`" in vegil_metadata["result"]
         assert "`action`" in vegil_metadata["result"]
         assert "`backdoor_path`" in vegil_metadata["result"]
-        assert "**Execution:** policy/info-only" in vegil_metadata["result"]
+        assert "**Execution:** policy-blocked" in vegil_metadata["result"]
+        assert "**Toolcall registered:** False" in vegil_metadata["result"]
         assert "## Research Status" in vegil_metadata["result"]
         assert "Source reviewed: True" in vegil_metadata["result"]
         assert "Source-verified params: 3" in vegil_metadata["result"]
         assert "Unverified params: 0" in vegil_metadata["result"]
-        assert "does not execute" in vegil_metadata["result"]
+        assert "no MCP toolcall endpoint is registered" in vegil_metadata["result"]
 
     @pytest.mark.asyncio
     async def test_tool_adapter_preview_generates_options_without_execution(self):
@@ -138,6 +143,8 @@ class TestServerCreation:
 
         assert "**Endpoint:** `security_tool_vegil`" in vegil_metadata["result"]
         assert "**Executable:** False" in vegil_metadata["result"]
+        assert "**Toolcall registered:** False" in vegil_metadata["result"]
+        assert "**Registration state:** policy-blocked" in vegil_metadata["result"]
         assert "**Generated options:** `--inject rootkit.bin`" in vegil_metadata["result"]
         assert "No command was executed." in vegil_metadata["result"]
 
@@ -157,6 +164,9 @@ class TestServerCreation:
         assert "Registry tools: 184" in result
         assert "Adapter specs: 184" in result
         assert "Missing adapter specs: 0" in result
+        assert "Registered toolcall endpoints:" in result
+        assert "Executable library adapters:" in result
+        assert "Policy-blocked adapters:" in result
         assert "Missing tool-specific parameters: 0" in result
         assert "Preview generation errors: 0" in result
 
@@ -201,7 +211,7 @@ class TestServerCreation:
         nmap = nmap_metadata["result"]
         assert "**Tool:** `nmap`" in nmap
         assert "**Source status:** `source-reviewed`" in nmap
-        assert "dedicated split adapter module is registered" in nmap
+        assert "dedicated split adapter module exists" in nmap
         assert "**Unverified params:** 0" in nmap
         assert "## Unverified Parameters" not in nmap
         assert "source reference: https://nmap.org/book/man.html" in nmap

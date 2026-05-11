@@ -273,5 +273,28 @@ class TestInstallManager:
         record = await mgr.install_tool("slowloris")
 
         assert record.installed is False
-        assert "blocked by safety policy" in record.error
+        assert "requires explicit confirmation" in record.error
+        assert "blocked for execution by safety policy" in record.error
         mock_runner.run_raw.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_policy_blocked_install_can_be_explicitly_confirmed(
+        self,
+        mock_runner,
+        mock_registry,
+    ):
+        safety = SafetyPolicy(disabled_categories=["DDOS Attack"])
+        mgr = InstallManager(mock_runner, mock_registry, safety=safety)
+        mgr._state = {}
+        mock_runner.run_raw.return_value = MagicMock(
+            return_code=0,
+            stdout="Installed successfully",
+            stderr="",
+            duration_ms=100,
+        )
+
+        record = await mgr.install_tool("slowloris", confirm_policy_blocked=True)
+
+        assert record.installed is True
+        assert safety.check_tool(mock_registry.get_tool("slowloris"))[0] is False
+        mock_runner.run_raw.assert_called()

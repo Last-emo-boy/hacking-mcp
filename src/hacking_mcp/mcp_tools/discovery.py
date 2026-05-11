@@ -159,7 +159,8 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
     @mcp.tool(
         name="security_list_tool_adapters",
         description="List dedicated per-tool MCP adapter coverage. "
-        "Use execution='executable' or execution='blocked' to filter adapters. "
+        "Use execution='registered', 'executable', 'not-installed', or 'blocked' "
+        "to filter adapters. "
         "Optional category/search filters narrow the inventory.",
     )
     async def security_list_tool_adapters(
@@ -186,37 +187,46 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
                 or search_filter in s.title.lower()
                 or search_filter in s.category.lower()
             ]
-        if execution_filter in {"executable", "enabled"}:
+        if execution_filter in {"registered", "toolcall", "toolcalls"}:
+            specs = [s for s in specs if s.registered]
+        elif execution_filter in {"executable", "enabled"}:
             specs = [s for s in specs if s.exposed]
+        elif execution_filter in {"not-installed", "not_installed", "missing"}:
+            specs = [s for s in specs if s.registration_state == "not-installed"]
         elif execution_filter in {"blocked", "policy-only", "policy_only"}:
             specs = [s for s in specs if not s.exposed]
         elif execution_filter and execution_filter != "all":
             return (
-                "Unknown execution filter. Use one of: all, executable, blocked."
+                "Unknown execution filter. Use one of: all, registered, "
+                "executable, not-installed, blocked."
             )
 
         total_specs = build_adapter_specs(registry, safety)
         total = len(total_specs)
         executable = sum(1 for s in total_specs if s.exposed)
-        blocked = total - executable
+        registered = sum(1 for s in total_specs if s.registered)
+        not_installed = sum(1 for s in total_specs if s.registration_state == "not-installed")
+        blocked = sum(1 for s in total_specs if not s.exposed)
         limit = max(1, min(limit, 500))
 
         lines = [
             "# Dedicated MCP Adapter Inventory",
             "",
             f"Total adapters: {total}",
-            f"Executable adapters: {executable}",
-            f"Policy/info-only adapters: {blocked}",
+            f"Registered toolcall endpoints: {registered}",
+            f"Executable library adapters: {executable}",
+            f"Not installed adapters: {not_installed}",
+            f"Policy-blocked adapters: {blocked}",
             f"Showing: {min(len(specs), limit)}/{len(specs)}",
             "",
         ]
 
         for spec in specs[:limit]:
-            state = "executable" if spec.exposed else "policy/info-only"
+            state = spec.registration_state
             confirm = ", confirmation required" if spec.requires_confirmation else ""
             reason = ""
-            if not spec.exposed:
-                reason = f" - {spec.blocked_reason or 'not executable by policy'}"
+            if not spec.registered:
+                reason = f" - {spec.blocked_reason or spec.registration_state}"
             tool = registry.get_tool(spec.tool_name)
             params = adapter_parameter_names(tool, spec) if tool else []
             param_list = ", ".join(params)
@@ -256,7 +266,7 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
         if spec is None:
             return f"No adapter spec found for '{tool_name}'."
 
-        state = "executable" if spec.exposed else "policy/info-only"
+        state = spec.registration_state
         lines = [
             f"# Adapter: {tool.title}",
             "",
@@ -265,12 +275,14 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
             f"**Category:** {spec.category}",
             f"**Safety tier:** {spec.safety_tier}",
             f"**Execution:** {state}",
+            f"**Toolcall registered:** {spec.registered}",
+            f"**Installed/available:** {spec.available}",
             f"**Target required:** {spec.target_required}",
             f"**Scope validation:** {spec.validate_scope}",
             f"**Confirmation required:** {spec.requires_confirmation}",
         ]
-        if not spec.exposed:
-            lines.append(f"**Blocked reason:** {spec.blocked_reason or 'not exposed by policy'}")
+        if not spec.registered:
+            lines.append(f"**Unavailable reason:** {spec.blocked_reason or spec.registration_state}")
 
         research = find_adapter_research_record(registry, safety, tool_name)
         if research:
@@ -305,13 +317,19 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
             "",
             "Use `security_preview_tool_adapter` with this JSON to verify generated options.",
         ])
-        if spec.exposed:
+        if spec.registered:
             lines.append(
                 "Generated options are passed through the shared orchestrator and safety policy."
             )
+        elif spec.exposed:
+            lines.append(
+                "This adapter is discoverable but no MCP toolcall endpoint is registered "
+                "until the underlying tool is installed."
+            )
         else:
             lines.append(
-                "This adapter is registered for inventory and parameter visibility only; it does not execute."
+                "This adapter is discoverable for inventory and parameter visibility only; "
+                "no MCP toolcall endpoint is registered."
             )
 
         return "\n".join(lines)
@@ -355,13 +373,15 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
             f"**Endpoint:** `{preview['endpoint']}`",
             f"**Tool:** `{preview['tool_name']}`",
             f"**Executable:** {preview['executable']}",
+            f"**Toolcall registered:** {preview['registered']}",
+            f"**Registration state:** {preview['registration_state']}",
             f"**Target:** `{preview['target']}`",
             f"**Generated options:** `{preview['options']}`",
             f"**confirm_authorized:** {preview['confirm_authorized']}",
         ]
-        if not preview["executable"]:
+        if not preview["registered"]:
             lines.append(
-                f"**Policy:** {preview['blocked_reason'] or 'policy/info-only adapter'}"
+                f"**Unavailable:** {preview['blocked_reason'] or preview['registration_state']}"
             )
         lines.extend([
             "",
@@ -407,8 +427,10 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
             except Exception as e:
                 preview_errors.append(f"{tool.name}: {e}")
 
+        registered = sum(1 for spec in specs if spec.registered)
         executable = sum(1 for spec in specs if spec.exposed)
-        blocked = len(specs) - executable
+        not_installed = sum(1 for spec in specs if spec.registration_state == "not-installed")
+        blocked = sum(1 for spec in specs if not spec.exposed)
         passed = not (
             missing_specs
             or duplicate_endpoints
@@ -423,8 +445,10 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
             f"Registry tools: {len(registry_tools)}",
             f"Adapter specs: {len(specs)}",
             f"Unique endpoints: {len(set(mcp_names))}",
-            f"Executable adapters: {executable}",
-            f"Policy/info-only adapters: {blocked}",
+            f"Registered toolcall endpoints: {registered}",
+            f"Executable library adapters: {executable}",
+            f"Not installed adapters: {not_installed}",
+            f"Policy-blocked adapters: {blocked}",
             f"Missing adapter specs: {len(missing_specs)}",
             f"Duplicate endpoint names: {len(duplicate_endpoints)}",
             f"Missing tool-specific parameters: {len(missing_specific_params)}",
@@ -780,7 +804,7 @@ def _format_adapter_info(
     spec = next((item for item in specs if item.tool_name == tool_name), None)
     if spec is None:
         return "## Dedicated MCP Adapter\nNot available."
-    if spec.exposed:
+    if spec.registered:
         confirm_note = (
             "\n**Confirmation:** pass `confirm_authorized=true` when invoking this adapter."
             if spec.requires_confirmation
@@ -797,7 +821,8 @@ def _format_adapter_info(
     return (
         "## Dedicated MCP Adapter\n"
         f"**Endpoint:** `{spec.mcp_name}`\n"
-        f"**Execution:** blocked: {spec.blocked_reason or 'not exposed by policy'}"
+        f"**Registration:** {spec.registration_state}\n"
+        f"**Reason:** {spec.blocked_reason or spec.registration_state}"
     )
 
 

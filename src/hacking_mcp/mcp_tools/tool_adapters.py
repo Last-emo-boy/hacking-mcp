@@ -1,8 +1,8 @@
 """Per-tool MCP adapters generated from the tool registry.
 
-The grouped endpoints stay available for broad workflows. This module adds one
-dedicated MCP tool per catalog tool. Executable adapters route through
-ToolOrchestrator and SafetyPolicy; blocked adapters return policy information.
+The grouped endpoints stay available for broad workflows. This module builds a
+spec for every catalog tool, but only installed, policy-allowed tools receive a
+dedicated executable MCP endpoint. Discovery tools expose the full library.
 """
 
 import re
@@ -51,6 +51,9 @@ class ToolAdapterSpec:
     validate_scope: bool
     requires_confirmation: bool
     exposed: bool
+    registered: bool
+    available: bool
+    registration_state: str
     blocked_reason: str = ""
 
 
@@ -70,9 +73,23 @@ def build_adapter_specs(
     for tool in registry.list_all_tools():
         ai_help = build_ai_help(tool)
         allowed, reason = safety.check_tool(tool)
+        available = registry.is_available(tool.name)
         exposed = allowed and bool(tool.run_command)
+        registered = exposed and available
         if not tool.run_command and not reason:
             reason = "No run command defined."
+        if exposed and not available:
+            availability = registry.get_availability(tool.name)
+            if not availability.platform_supported:
+                reason = "Platform not supported."
+                registration_state = "unsupported"
+            else:
+                reason = "Tool is not installed."
+                registration_state = "not-installed"
+        elif exposed:
+            registration_state = "registered"
+        else:
+            registration_state = "policy-blocked"
 
         spec = ToolAdapterSpec(
             tool_name=tool.name,
@@ -87,6 +104,9 @@ def build_adapter_specs(
             validate_scope=_should_validate_scope(tool),
             requires_confirmation=safety.requires_confirmation(tool),
             exposed=exposed,
+            registered=registered,
+            available=available,
+            registration_state=registration_state,
             blocked_reason="" if exposed else reason,
         )
         specs.append(spec)
@@ -102,14 +122,15 @@ def register(
 ) -> list[ToolAdapterSpec]:
     """Register one MCP tool per known registry tool.
 
-    Safety-eligible tools get executable adapters. Tools blocked by policy,
-    missing run commands, or otherwise unavailable still get dedicated MCP
-    entries that return a policy explanation without invoking the orchestrator.
+    Safety-eligible and installed tools get executable adapters. Tools blocked
+    by policy, missing run commands, unsupported on this platform, or not yet
+    installed remain visible through discovery but do not create toolcall
+    endpoints.
     """
     specs = build_adapter_specs(registry, safety)
     for spec in specs:
         tool = registry.get_tool(spec.tool_name)
-        if tool:
+        if tool and spec.registered:
             _register_one(mcp, orchestrator, tool, spec)
     return specs
 
@@ -243,6 +264,8 @@ def adapter_request_preview(
         "options": options,
         "confirm_authorized": confirm_authorized,
         "executable": spec.exposed,
+        "registered": spec.registered,
+        "registration_state": spec.registration_state,
         "blocked_reason": spec.blocked_reason,
     }
 

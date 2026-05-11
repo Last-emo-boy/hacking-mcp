@@ -35,12 +35,15 @@ def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
     )
     async def security_install_tool(
         tool_name: str,
+        confirm_policy_blocked: bool = False,
         ctx: Context = None,
     ) -> str:
         """Install a security tool with one click.
 
         Args:
             tool_name: Tool to install (e.g., 'nmap', 'theHarvester', 'sqlmap')
+            confirm_policy_blocked: Set true only when the user explicitly asks
+                to install a tool that is blocked for execution by safety policy.
         """
         tool = registry.get_tool(tool_name)
         if not tool:
@@ -75,7 +78,10 @@ def register(mcp: FastMCP, install_mgr: InstallManager, registry: ToolRegistry):
             await ctx.info(f"Installing {tool_name} ({len(tool.install_commands)} steps)...")
 
         try:
-            record = await install_mgr.install_tool(tool_name)
+            record = await install_mgr.install_tool(
+                tool_name,
+                confirm_policy_blocked=confirm_policy_blocked,
+            )
         except Exception as e:
             return "\n".join(lines) + f"\n❌ **Install failed:** {e}"
 

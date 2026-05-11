@@ -123,6 +123,9 @@ def parameters_for(tool_name: str) -> list[AdapterParameterSpec]:
         validate_scope=False,
         requires_confirmation=False,
         exposed=True,
+        registered=True,
+        available=True,
+        registration_state="registered",
     )
     excluded = {"target", "options", "confirm_authorized"}
     return [param for param in _adapter_parameters(tool, spec, use_split=False) if param.name not in excluded]
