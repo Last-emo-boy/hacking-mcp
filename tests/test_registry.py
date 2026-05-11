@@ -83,6 +83,70 @@ class TestToolRegistry:
         """is_available should return bool."""
         assert isinstance(registry.is_available("nmap"), bool)
 
+    def test_non_resolving_availability_does_not_trigger_wsl_scan(self, monkeypatch):
+        """Cached availability reads should not force the lazy WSL batch scan."""
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+        reg = ToolRegistry()
+        monkeypatch.setattr(
+            reg,
+            "_batch_wsl_which",
+            lambda: pytest.fail("WSL scan should not run for cached availability"),
+        )
+
+        avail = reg.get_availability("host2ip", resolve=False)
+
+        assert reg.is_available("host2ip", resolve=False) is False
+        assert avail.available is False
+        assert reg._wsl_scanned is False
+
+    def test_resolving_availability_triggers_wsl_scan(self, monkeypatch):
+        """Active availability queries should still resolve lazy WSL state."""
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+        reg = ToolRegistry()
+        calls = []
+
+        def fake_wsl_scan():
+            calls.append(True)
+            return {"python3"}, {"python3": "wsl:/usr/bin/python3"}
+
+        monkeypatch.setattr(reg, "_batch_wsl_which", fake_wsl_scan)
+
+        avail = reg.get_availability("host2ip")
+
+        assert calls == [True]
+        assert avail.available is True
+        assert avail.path == "wsl:/usr/bin/python3"
+
     def test_install_commands(self, registry):
         """Tools with install commands should return them."""
         cmds = registry.get_install_commands("nmap")

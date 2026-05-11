@@ -14,6 +14,7 @@ from hacking_mcp.mcp_tools.adapter_research import (
     summarize_adapter_research,
 )
 from hacking_mcp.models import SafetyTier
+from hacking_mcp.environment import Environment, ExecBackend
 
 def test_adapter_specs_cover_every_registry_tool(registry, safety):
     specs = build_adapter_specs(registry, safety)
@@ -63,6 +64,74 @@ def test_uninstalled_safe_tools_keep_specs_without_toolcall(raw_registry, safety
     assert specs["nmap"].available is False
     assert specs["nmap"].registration_state in {"not-installed", "unsupported"}
     assert specs["nmap"].blocked_reason == ""
+
+
+def test_adapter_specs_can_skip_lazy_wsl_resolution(safety, monkeypatch):
+    import hacking_mcp.registry as registry_mod
+
+    registry_mod._wsl_commands_cache = None
+    monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(
+        registry_mod,
+        "detect_environment",
+        lambda: Environment(
+            system="windows",
+            backend=ExecBackend.WSL2,
+            wsl_available=True,
+            wsl_distro="Ubuntu",
+        ),
+    )
+    monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+    registry = registry_mod.ToolRegistry()
+    monkeypatch.setattr(
+        registry,
+        "_batch_wsl_which",
+        lambda: pytest.fail("Adapter specs should not force WSL scan"),
+    )
+
+    specs = {s.tool_name: s for s in build_adapter_specs(
+        registry,
+        safety,
+        resolve_availability=False,
+    )}
+
+    assert specs["host2ip"].available is False
+    assert specs["host2ip"].registration_state == "not-installed"
+    assert registry._wsl_scanned is False
+
+
+def test_adapter_specs_resolve_availability_by_default(safety, monkeypatch):
+    import hacking_mcp.registry as registry_mod
+
+    registry_mod._wsl_commands_cache = None
+    monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(
+        registry_mod,
+        "detect_environment",
+        lambda: Environment(
+            system="windows",
+            backend=ExecBackend.WSL2,
+            wsl_available=True,
+            wsl_distro="Ubuntu",
+        ),
+    )
+    monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+    registry = registry_mod.ToolRegistry()
+    calls = []
+
+    def fake_wsl_scan():
+        calls.append(True)
+        return {"python3"}, {"python3": "wsl:/usr/bin/python3"}
+
+    monkeypatch.setattr(registry, "_batch_wsl_which", fake_wsl_scan)
+
+    specs = {s.tool_name: s for s in build_adapter_specs(registry, safety)}
+
+    assert calls == [True]
+    assert specs["host2ip"].available is True
+    assert specs["host2ip"].registration_state == "registered"
 
 
 def test_disabled_safe_categories_are_not_exposed(registry, safety):

@@ -15,6 +15,7 @@ from hacking_mcp.mcp_tools.adapter_research import (
     summarize_adapter_research,
 )
 from hacking_mcp.models import SafetyTier
+from hacking_mcp.environment import Environment, ExecBackend
 
 @pytest.mark.asyncio
 async def test_register_adds_every_tool_name(registry, safety):
@@ -57,6 +58,46 @@ async def test_uninstalled_tools_are_not_registered_as_toolcalls(raw_registry, s
         and spec.registration_state in {"not-installed", "unsupported"}
         for spec in specs
     )
+
+
+@pytest.mark.asyncio
+async def test_register_skips_lazy_wsl_resolution_by_default(safety, monkeypatch):
+    from mcp.server.fastmcp import FastMCP
+    from unittest.mock import AsyncMock, MagicMock
+    import hacking_mcp.registry as registry_mod
+
+    registry_mod._wsl_commands_cache = None
+    monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(
+        registry_mod,
+        "detect_environment",
+        lambda: Environment(
+            system="windows",
+            backend=ExecBackend.WSL2,
+            wsl_available=True,
+            wsl_distro="Ubuntu",
+        ),
+    )
+    monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+    registry = registry_mod.ToolRegistry()
+    monkeypatch.setattr(
+        registry,
+        "_batch_wsl_which",
+        lambda: pytest.fail("Server startup registration should not scan WSL"),
+    )
+    mcp = FastMCP(name="adapter-test")
+    orchestrator = MagicMock()
+    orchestrator.execute = AsyncMock()
+
+    specs = register(mcp, orchestrator, registry, safety)
+    tool_names = {tool.name for tool in await mcp.list_tools()}
+    host2ip = next(spec for spec in specs if spec.tool_name == "host2ip")
+
+    assert host2ip.available is False
+    assert host2ip.registration_state == "not-installed"
+    assert host2ip.mcp_name not in tool_names
+    assert registry._wsl_scanned is False
 
 
 @pytest.mark.asyncio

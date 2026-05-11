@@ -32,6 +32,8 @@ def register(
     orchestrator: ToolOrchestrator,
     registry: ToolRegistry,
     safety: SafetyPolicy,
+    *,
+    resolve_availability: bool = False,
 ) -> list[ToolAdapterSpec]:
     """Register one MCP tool per known registry tool.
 
@@ -40,7 +42,11 @@ def register(
     installed remain visible through discovery but do not create toolcall
     endpoints.
     """
-    specs = build_adapter_specs(registry, safety)
+    specs = build_adapter_specs(
+        registry,
+        safety,
+        resolve_availability=resolve_availability,
+    )
     for spec in specs:
         tool = registry.get_tool(spec.tool_name)
         if tool and spec.registered:

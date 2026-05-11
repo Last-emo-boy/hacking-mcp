@@ -416,17 +416,27 @@ class ToolRegistry:
         """Get a tool definition by name."""
         return self._tools.get(name)
 
-    def get_availability(self, name: str) -> ToolAvailability:
-        """Get availability status for a tool (triggers lazy WSL scan on first call)."""
-        self._ensure_wsl_scanned()
+    def get_availability(self, name: str, *, resolve: bool = True) -> ToolAvailability:
+        """Get availability status for a tool.
+
+        When resolve is false, returns the current cached/native availability
+        state without triggering the lazy WSL batch scan.
+        """
+        if resolve:
+            self._ensure_wsl_scanned()
         return self._availability.get(
             name,
             ToolAvailability(tool_name=name, available=False, platform_supported=False),
         )
 
-    def is_available(self, name: str) -> bool:
-        """Check if a tool is available to run (triggers lazy WSL scan on first call)."""
-        self._ensure_wsl_scanned()
+    def is_available(self, name: str, *, resolve: bool = True) -> bool:
+        """Check if a tool is available to run.
+
+        When resolve is false, this only reads cached/native availability and
+        does not trigger the lazy WSL batch scan.
+        """
+        if resolve:
+            self._ensure_wsl_scanned()
         avail = self._availability.get(name)
         return avail is not None and avail.available
 

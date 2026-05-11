@@ -44,7 +44,11 @@ class TestServerCreation:
         server = create_server()
         names = {tool.name for tool in await server.list_tools()}
         adapter_names = {name for name in names if name.startswith("security_tool_")}
-        specs = build_adapter_specs(registry, safety)
+        specs = build_adapter_specs(
+            registry,
+            safety,
+            resolve_availability=False,
+        )
         registered = {spec.mcp_name for spec in specs if spec.registered}
 
         assert adapter_names == registered
@@ -56,6 +60,38 @@ class TestServerCreation:
         assert "security_audit_tool_adapters" in names
         assert "security_get_adapter_research_status" in names
         assert len(adapter_names) <= len(registry.get_tool_names())
+
+    def test_server_startup_does_not_force_lazy_wsl_scan(self, monkeypatch):
+        """Creating the server should not run the slow WSL availability scan."""
+        import hacking_mcp.registry as registry_mod
+        from hacking_mcp.environment import Environment, ExecBackend
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+        monkeypatch.setattr(
+            registry_mod.ToolRegistry,
+            "_batch_wsl_which",
+            lambda self: pytest.fail("Server startup should not scan WSL"),
+        )
+
+        from hacking_mcp.server import create_server, registry
+
+        registry._wsl_scanned = False
+
+        create_server()
+
+        assert registry._wsl_scanned is False
 
     @pytest.mark.asyncio
     async def test_tool_adapter_inventory_reports_coverage(self):

@@ -45,12 +45,15 @@ class ToolAdapterSpec:
 def build_adapter_specs(
     registry: ToolRegistry,
     safety: SafetyPolicy,
+    *,
+    resolve_availability: bool = True,
 ) -> list[ToolAdapterSpec]:
     """Build adapter specs for every known tool.
 
     DANGEROUS, archived, disabled, and no-command tools are represented as
     non-exposed specs so the inventory remains complete without registering
-    risky execution endpoints.
+    risky execution endpoints. Set resolve_availability to false during server
+    startup to avoid triggering slow lazy backends such as WSL.
     """
     specs: list[ToolAdapterSpec] = []
     used_names: set[str] = set()
@@ -58,13 +61,19 @@ def build_adapter_specs(
     for tool in registry.list_all_tools():
         ai_help = build_ai_help(tool)
         allowed, reason = safety.check_tool(tool)
-        available = registry.is_available(tool.name)
+        available = registry.is_available(
+            tool.name,
+            resolve=resolve_availability,
+        )
         exposed = allowed and bool(tool.run_command)
         registered = exposed and available
         if not tool.run_command and not reason:
             reason = "No run command defined."
         if exposed and not available:
-            availability = registry.get_availability(tool.name)
+            availability = registry.get_availability(
+                tool.name,
+                resolve=resolve_availability,
+            )
             if not availability.platform_supported:
                 reason = "Platform not supported."
                 registration_state = "unsupported"
