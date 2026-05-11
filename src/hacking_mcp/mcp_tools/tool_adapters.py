@@ -1,8 +1,8 @@
 """Per-tool MCP adapter runtime and compatibility exports.
 
 The grouped endpoints stay available for broad workflows. Adapter specs are
-built in adapter_specs; this module registers installed, policy-allowed tools
-as dedicated executable MCP endpoints and keeps the existing import path stable.
+built in adapter_specs; this module registers available, policy-allowed tools
+as dedicated MCP endpoints and keeps the existing import path stable.
 """
 
 import shlex
@@ -37,7 +37,7 @@ def register(
 ) -> list[ToolAdapterSpec]:
     """Register one MCP tool per known registry tool.
 
-    Safety-eligible and installed tools get executable adapters. Tools blocked
+    Safety-eligible and available tools get toolcall endpoints. Tools blocked
     by policy, missing run commands, unsupported on this platform, or not yet
     installed remain visible through discovery but do not create toolcall
     endpoints.

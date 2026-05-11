@@ -98,6 +98,7 @@ orchestrator = ToolOrchestrator(registry, safety, runner, formatter, asset_manag
 install_mgr = InstallManager(runner, registry, safety,
                             proxy_env=safety.get_proxy_env(),
                             mirrors=safety.get_mirrors_config())
+registry.apply_install_state(install_mgr.list_installs())
 task_mgr = TaskManager(orchestrator, asset_mgr=asset_mgr)
 
 # Create the MCP server

@@ -764,6 +764,7 @@ class InstallManager:
 
         # Refresh registry availability
         self._registry.refresh()
+        self._registry.apply_install_state(self._state)
 
         return InstallRecord(
             tool_name=tool_name,

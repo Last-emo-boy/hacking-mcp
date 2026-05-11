@@ -206,13 +206,42 @@ class TestInstallManager:
             duration_ms=100,
         )
 
-        # nmap's install_commands: ["git clone ...", "sudo chmod ... && cd nmap && ..."]
-        # First step is git_clone
+        # nmap should use the OS package instead of cloning/building from GitHub.
         record = await install_mgr.install_tool("nmap")
 
         assert record.installed is True
-        assert record.method == "git_clone"  # Primary method from first step
+        assert record.method == "apt"
         assert record.steps_completed == record.steps_total
+        assert install_mgr._registry.is_available("nmap", resolve=False) is True
+
+    @pytest.mark.asyncio
+    async def test_install_success_preserves_existing_install_state(
+        self,
+        install_mgr,
+        mock_runner,
+    ):
+        """Refreshing after one install should re-apply all tracked installs."""
+        mock_runner.run_raw.return_value = MagicMock(
+            return_code=0,
+            stdout="Installed successfully",
+            stderr="",
+            duration_ms=100,
+        )
+        install_mgr._state["host2ip"] = {
+            "tool_name": "host2ip",
+            "installed": True,
+            "method": "apt",
+            "installed_at": "2026-01-01T00:00:00Z",
+            "error": "",
+            "steps_completed": 1,
+            "steps_total": 1,
+        }
+
+        record = await install_mgr.install_tool("nmap")
+
+        assert record.installed is True
+        assert install_mgr._registry.is_available("nmap", resolve=False) is True
+        assert install_mgr._registry.is_available("host2ip", resolve=False) is True
 
     @pytest.mark.asyncio
     async def test_install_step_failure(self, install_mgr, mock_runner):

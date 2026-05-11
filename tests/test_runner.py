@@ -8,6 +8,7 @@ from hacking_mcp.runner import ToolRunner
 from hacking_mcp.registry import ToolRegistry
 from hacking_mcp.safety import SafetyPolicy
 from hacking_mcp.models import HackingToolDef, SafetyTier, RunResult
+from hacking_mcp.environment import Environment, ExecBackend
 
 
 @pytest.fixture
@@ -147,3 +148,28 @@ class TestToolRunner:
                 await task
 
         assert proc.killed is True
+
+    @pytest.mark.asyncio
+    async def test_run_raw_wsl_injects_user_install_paths(self, runner, monkeypatch):
+        runner.env = Environment(
+            system="windows",
+            backend=ExecBackend.WSL2,
+            wsl_available=True,
+            wsl_distro="Ubuntu",
+        )
+
+        captured = {}
+
+        def fake_run(shell_cmd, **kwargs):
+            captured["shell_cmd"] = shell_cmd
+            return MagicMock(returncode=0, stdout=b"ok", stderr=b"")
+
+        monkeypatch.setattr("hacking_mcp.runner.shutil.which", lambda exe: exe)
+        monkeypatch.setattr("hacking_mcp.runner.subprocess.run", fake_run)
+
+        result = await runner.run_raw(["prowler", "aws"], timeout=5)
+
+        assert result.return_code == 0
+        assert "$HOME/.local/bin" in captured["shell_cmd"]
+        assert "$HOME/go/bin" in captured["shell_cmd"]
+        assert "Gem.user_dir" in captured["shell_cmd"]

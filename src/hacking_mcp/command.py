@@ -10,6 +10,18 @@ from dataclasses import dataclass, field
 from hacking_mcp.environment import ExecBackend, to_wsl_path
 
 
+WSL_USER_PATH_EXPORT = (
+    'export PATH="$HOME/.local/bin:$HOME/go/bin:$HOME/.cargo/bin:'
+    '$HOME/.npm-global/bin:$(ruby -e \'print Gem.user_dir + "/bin" rescue nil\' '
+    '2>/dev/null):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"'
+)
+
+
+def with_wsl_user_path(command: str) -> str:
+    """Prefix a WSL shell command with user-level install directories."""
+    return f"{WSL_USER_PATH_EXPORT}; {command}" if command else WSL_USER_PATH_EXPORT
+
+
 @dataclass
 class ParsedCommand:
     """A run_command broken into structured parts."""
@@ -134,6 +146,8 @@ def build_wsl_command(
         linux_cmd = f"cd {shlex.quote(wsl_dir)} && {cmd_str}"
     else:
         linux_cmd = cmd_str
+
+    linux_cmd = with_wsl_user_path(linux_cmd)
 
     # Wrap in wsl bash -c
     wsl_cmd = ["wsl"]

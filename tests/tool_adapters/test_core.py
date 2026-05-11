@@ -60,10 +60,19 @@ def test_uninstalled_safe_tools_keep_specs_without_toolcall(raw_registry, safety
     specs = {s.tool_name: s for s in build_adapter_specs(raw_registry, safety)}
 
     assert specs["nmap"].exposed is True
-    assert specs["nmap"].registered is False
     assert specs["nmap"].available is False
     assert specs["nmap"].registration_state in {"not-installed", "unsupported"}
+    assert specs["nmap"].registered is False
     assert specs["nmap"].blocked_reason == ""
+
+
+def test_install_state_marks_safe_tool_registered(raw_registry, safety):
+    raw_registry.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+    specs = {s.tool_name: s for s in build_adapter_specs(raw_registry, safety)}
+
+    assert specs["nmap"].available is True
+    assert specs["nmap"].registered is True
+    assert specs["nmap"].registration_state == "registered"
 
 
 def test_adapter_specs_can_skip_lazy_wsl_resolution(safety, monkeypatch):
@@ -98,6 +107,7 @@ def test_adapter_specs_can_skip_lazy_wsl_resolution(safety, monkeypatch):
 
     assert specs["host2ip"].available is False
     assert specs["host2ip"].registration_state == "not-installed"
+    assert specs["host2ip"].registered is False
     assert registry._wsl_scanned is False
 
 

@@ -25,6 +25,7 @@ from hacking_mcp.command import (
     ParsedCommand,
     parse_command,
     build_command,
+    with_wsl_user_path,
 )
 
 logger = logging.getLogger("hacking-mcp.runner")
@@ -384,20 +385,17 @@ class ToolRunner:
                     exec_cmd.extend(["-u", "root"])
                 if self.env.wsl_distro:
                     exec_cmd.extend(["-d", self.env.wsl_distro])
+                wrapped_cmd = list(cmd)
                 # Inject env vars as exports before the -c command
-                if env and len(cmd) >= 3 and cmd[1] == "-c":
+                if len(wrapped_cmd) >= 3 and wrapped_cmd[1] == "-c":
                     exports = " ".join(
                         f"export {shlex.quote(k)}={shlex.quote(str(v))}"
                         for k, v in env.items() if k.isupper() and not k.startswith("_")
-                    )
+                    ) if env else ""
                     if exports:
-                        new_cmd = list(cmd)
-                        new_cmd[2] = f"{exports} && {cmd[2]}"
-                        exec_cmd.extend(new_cmd)
-                    else:
-                        exec_cmd.extend(cmd)
-                else:
-                    exec_cmd.extend(cmd)
+                        wrapped_cmd[2] = f"{exports} && {wrapped_cmd[2]}"
+                    wrapped_cmd[2] = with_wsl_user_path(wrapped_cmd[2])
+                exec_cmd.extend(wrapped_cmd)
             else:
                 # Wrap for WSL2: wsl [-d distro] bash -c "<translated command>"
                 translated_args = []
@@ -422,6 +420,7 @@ class ToolRunner:
                     bash_cmd = f"cd {shlex.quote(wsl_cwd)} && {env_prefix}{' '.join(shlex.quote(a) for a in translated_args)}"
                 else:
                     bash_cmd = f"{env_prefix}{' '.join(shlex.quote(a) for a in translated_args)}"
+                bash_cmd = with_wsl_user_path(bash_cmd)
 
                 wsl_exe = shutil.which("wsl") or "wsl"
                 exec_cmd = [wsl_exe]

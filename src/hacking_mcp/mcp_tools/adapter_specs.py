@@ -22,7 +22,11 @@ LOCAL_TARGET_CATEGORIES = {
 
 @dataclass(frozen=True)
 class ToolAdapterSpec:
-    """A per-tool MCP adapter registration plan."""
+    """A per-tool MCP adapter registration plan.
+
+    ``registered`` means the FastMCP toolcall endpoint is present. ``available``
+    means the underlying CLI can currently be executed.
+    """
 
     tool_name: str
     mcp_name: str
@@ -66,7 +70,6 @@ def build_adapter_specs(
             resolve=resolve_availability,
         )
         exposed = allowed and bool(tool.run_command)
-        registered = exposed and available
         if not tool.run_command and not reason:
             reason = "No run command defined."
         if exposed and not available:
@@ -84,6 +87,7 @@ def build_adapter_specs(
             registration_state = "registered"
         else:
             registration_state = "policy-blocked"
+        registered = exposed and available
 
         spec = ToolAdapterSpec(
             tool_name=tool.name,

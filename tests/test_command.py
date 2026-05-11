@@ -123,13 +123,16 @@ class TestBuildWslCommand:
         cmd = build_wsl_command(parsed)
         assert cmd[:3] == ["wsl", "bash", "-c"]
         assert "nmap 192.168.1.1" in cmd[3]
+        assert "$HOME/.local/bin" in cmd[3]
+        assert "$HOME/go/bin" in cmd[3]
+        assert "Gem.user_dir" in cmd[3]
 
     def test_cd_and_sudo_wsl(self):
         parsed = parse_command("cd Dracnmap && sudo ./dracnmap-v2.2.sh", "")
         cmd = build_wsl_command(parsed)
         assert cmd[:3] == ["wsl", "bash", "-c"]
         bash_cmd = cmd[3]
-        assert bash_cmd.startswith("cd Dracnmap")
+        assert "cd Dracnmap" in bash_cmd
         assert "sudo" in bash_cmd
         assert "./dracnmap-v2.2.sh" in bash_cmd
         # Must NOT have "sudo &&" — only cd should be &&-separated
@@ -139,13 +142,13 @@ class TestBuildWslCommand:
         parsed = parse_command("cd sherlock && python3 sherlock {target}", "user123")
         cmd = build_wsl_command(parsed)
         bash_cmd = cmd[3]
-        assert bash_cmd == "cd sherlock && python3 sherlock user123"
+        assert bash_cmd.endswith("cd sherlock && python3 sherlock user123")
 
     def test_sudo_wsl(self):
         parsed = parse_command("sudo nmap -O -Pn {target}", "10.0.0.1")
         cmd = build_wsl_command(parsed)
         bash_cmd = cmd[3]
-        assert bash_cmd == "sudo nmap -O -Pn 10.0.0.1"
+        assert bash_cmd.endswith("sudo nmap -O -Pn 10.0.0.1")
 
     def test_with_distro(self):
         parsed = parse_command("nmap {target}", "192.168.1.1")

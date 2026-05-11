@@ -9,8 +9,7 @@ INFORMATION_GATHERING_TOOLS: list[HackingToolDef] = [
         description="Free and open source utility for network discovery and security auditing.",
         category="Information Gathering",
         install_commands=[
-            "git clone https://github.com/nmap/nmap.git",
-            "sudo chmod -R 755 nmap && cd nmap && sudo ./configure && make && sudo make install",
+            "sudo apt-get install -y nmap",
         ],
         run_command="nmap {target}",
         project_url="https://github.com/nmap/nmap",

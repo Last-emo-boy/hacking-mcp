@@ -324,7 +324,7 @@ def register(mcp: FastMCP, registry: ToolRegistry, safety: SafetyPolicy):
         elif spec.exposed:
             lines.append(
                 "This adapter is discoverable but no MCP toolcall endpoint is registered "
-                "until the underlying tool is installed."
+                "until the underlying tool is installed or supported on this platform."
             )
         else:
             lines.append(

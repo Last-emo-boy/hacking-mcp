@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from hacking_mcp.models import HackingToolDef, ToolAvailability
-from hacking_mcp.command import parse_command
+from hacking_mcp.command import parse_command, with_wsl_user_path
 from hacking_mcp.environment import (
     detect_environment,
     ExecBackend,
@@ -318,6 +318,7 @@ class ToolRegistry:
             checks = f"{checks}; {module_checks}"
         elif module_checks:
             checks = module_checks
+        checks = with_wsl_user_path(checks)
         try:
             result = subprocess.run(
                 ["wsl", "bash", "-c", checks],
@@ -411,6 +412,43 @@ class ToolRegistry:
         if chdir.startswith("/"):
             return bool(Path(chdir).is_dir())
         return bool((get_tools_dir() / chdir).is_dir())
+
+    def mark_installed(self, name: str, *, source: str = "install-state") -> bool:
+        """Trust persisted install state as a fast startup availability signal."""
+        tool = self._tools.get(name)
+        if not tool or not tool.run_command:
+            return False
+
+        current = self._availability.get(name)
+        if current and not current.platform_supported:
+            return False
+
+        if current and current.available:
+            return True
+
+        self._availability[name] = ToolAvailability(
+            tool_name=name,
+            available=True,
+            path=f"tracked:{source}",
+            platform_supported=True,
+        )
+        return True
+
+    def apply_install_state(self, installs: dict[str, object]) -> int:
+        """Mark tools with successful persisted install records as available."""
+        applied = 0
+        for name, record in installs.items():
+            installed = bool(getattr(record, "installed", False))
+            if not installed and isinstance(record, dict):
+                installed = bool(record.get("installed", False))
+            if not installed:
+                continue
+            method = getattr(record, "method", "")
+            if not method and isinstance(record, dict):
+                method = str(record.get("method", ""))
+            if self.mark_installed(name, source=method or "install-state"):
+                applied += 1
+        return applied
 
     def get_tool(self, name: str) -> Optional[HackingToolDef]:
         """Get a tool definition by name."""

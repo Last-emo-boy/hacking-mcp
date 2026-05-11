@@ -345,3 +345,50 @@ class TestToolRegistry:
 
         assert avail.available is True
         assert avail.path == "wsl:/usr/bin/python3"
+
+    def test_wsl_batch_scan_checks_user_install_paths(self, monkeypatch):
+        """WSL availability scan should include pip --user and user gem bin paths."""
+        import subprocess
+        import hacking_mcp.registry as registry_mod
+
+        registry_mod._wsl_commands_cache = None
+        monkeypatch.setattr(registry_mod.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(
+            registry_mod,
+            "detect_environment",
+            lambda: Environment(
+                system="windows",
+                backend=ExecBackend.WSL2,
+                wsl_available=True,
+                wsl_distro="Ubuntu",
+            ),
+        )
+        monkeypatch.setattr(registry_mod.shutil, "which", lambda exe: None)
+
+        captured = {}
+
+        def fake_run(args, **kwargs):
+            captured["command"] = args
+            return subprocess.CompletedProcess(args=args, returncode=0, stdout=b"", stderr=b"")
+
+        monkeypatch.setattr(registry_mod.subprocess, "run", fake_run)
+
+        reg = ToolRegistry()
+        reg.get_availability("prowler")
+
+        shell = captured["command"][-1]
+        assert "$HOME/.local/bin" in shell
+        assert "$HOME/go/bin" in shell
+        assert "Gem.user_dir" in shell
+
+    def test_apply_install_state_marks_installed_tools_available(self, registry):
+        applied = registry.apply_install_state({
+            "host2ip": {"installed": True, "method": "apt"},
+            "missing-tool": {"installed": True, "method": "apt"},
+            "nmap": {"installed": False, "method": "apt"},
+        })
+
+        assert applied == 1
+        avail = registry.get_availability("host2ip", resolve=False)
+        assert avail.available is True
+        assert avail.path == "tracked:apt"

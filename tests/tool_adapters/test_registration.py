@@ -61,6 +61,25 @@ async def test_uninstalled_tools_are_not_registered_as_toolcalls(raw_registry, s
 
 
 @pytest.mark.asyncio
+async def test_installed_state_tools_are_registered_as_toolcalls(raw_registry, safety):
+    from mcp.server.fastmcp import FastMCP
+    from unittest.mock import AsyncMock, MagicMock
+
+    raw_registry.apply_install_state({"nmap": {"installed": True, "method": "apt"}})
+    mcp = FastMCP(name="adapter-test")
+    orchestrator = MagicMock()
+    orchestrator.execute = AsyncMock()
+
+    specs = register(mcp, orchestrator, raw_registry, safety)
+    tool_names = {tool.name for tool in await mcp.list_tools()}
+    nmap = next(spec for spec in specs if spec.tool_name == "nmap")
+
+    assert nmap.registered is True
+    assert nmap.registration_state == "registered"
+    assert "security_tool_nmap" in tool_names
+
+
+@pytest.mark.asyncio
 async def test_register_skips_lazy_wsl_resolution_by_default(safety, monkeypatch):
     from mcp.server.fastmcp import FastMCP
     from unittest.mock import AsyncMock, MagicMock
@@ -96,6 +115,7 @@ async def test_register_skips_lazy_wsl_resolution_by_default(safety, monkeypatch
 
     assert host2ip.available is False
     assert host2ip.registration_state == "not-installed"
+    assert host2ip.registered is False
     assert host2ip.mcp_name not in tool_names
     assert registry._wsl_scanned is False
 

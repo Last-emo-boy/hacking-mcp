@@ -36,11 +36,12 @@ class TestServerCreation:
         assert "nmap" in cmd
 
     @pytest.mark.asyncio
-    async def test_per_tool_adapters_register_only_available_toolcalls(self):
-        """Server should expose dedicated toolcalls only for registered adapters."""
-        from hacking_mcp.server import create_server, registry, safety
+    async def test_per_tool_adapters_register_available_toolcalls(self):
+        """Server should expose available dedicated toolcalls without lazy WSL scans."""
+        from hacking_mcp.server import create_server, registry, safety, install_mgr
         from hacking_mcp.mcp_tools.tool_adapters import build_adapter_specs
 
+        registry.apply_install_state(install_mgr.list_installs())
         server = create_server()
         names = {tool.name for tool in await server.list_tools()}
         adapter_names = {name for name in names if name.startswith("security_tool_")}
@@ -60,6 +61,36 @@ class TestServerCreation:
         assert "security_audit_tool_adapters" in names
         assert "security_get_adapter_research_status" in names
         assert len(adapter_names) <= len(registry.get_tool_names())
+
+    @pytest.mark.asyncio
+    async def test_install_state_controls_startup_toolcall_registration(self):
+        from mcp.server.fastmcp import FastMCP
+        from unittest.mock import AsyncMock, MagicMock
+
+        from hacking_mcp.mcp_tools.tool_adapters import register as register_tool_adapters
+        from hacking_mcp.registry import ToolRegistry
+        from hacking_mcp.safety import SafetyPolicy
+
+        registry = ToolRegistry()
+        safety = SafetyPolicy(
+            disabled_categories=[
+                "DDOS Attack",
+                "Remote Administration (RAT)",
+                "Payload Creation",
+                "Phishing Attack",
+                "Wireless Attack",
+                "Anonymously Hiding",
+            ],
+        )
+        registry.apply_install_state({"host2ip": {"installed": True, "method": "apt"}})
+        mcp = FastMCP(name="startup-test")
+        orchestrator = MagicMock()
+        orchestrator.execute = AsyncMock()
+
+        register_tool_adapters(mcp, orchestrator, registry, safety)
+        names = {tool.name for tool in await mcp.list_tools()}
+
+        assert "security_tool_host2ip" in names
 
     def test_server_startup_does_not_force_lazy_wsl_scan(self, monkeypatch):
         """Creating the server should not run the slow WSL availability scan."""
@@ -281,6 +312,16 @@ class TestToolCoherence:
         from hacking_mcp.mcp_tools.forensics_tools import FORENSICS_TOOLS_LIST
         for name in FORENSICS_TOOLS_LIST:
             assert registry.get_tool(name) is not None, f"Forensics tool '{name}' not in registry"
+
+    def test_expected_tools_are_grouped_under_callable_endpoints(self):
+        from hacking_mcp.mcp_tools.cloud_tools import CLOUD_TOOL_NAMES
+        from hacking_mcp.mcp_tools.forensics_tools import FORENSICS_TOOLS_LIST
+        from hacking_mcp.mcp_tools.web import WEB_TOOLS
+
+        assert "toolsley" in FORENSICS_TOOLS_LIST
+        assert "haiti" in FORENSICS_TOOLS_LIST
+        assert "prowler" in CLOUD_TOOL_NAMES
+        assert "crivo" in WEB_TOOLS
 
     def test_cloud_tools_exist(self):
         from hacking_mcp.server import registry

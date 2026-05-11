@@ -7,7 +7,7 @@ from hacking_mcp.orchestrator import ToolOrchestrator, ToolRequest
 FORENSICS_TOOLS_LIST = {
     "binwalk", "volatility3", "pspy", "trufflehog", "gitleaks",
     "steghide", "stegcracker",
-    "haiti", "hashbuster", "hcxtools",
+    "haiti", "hashbuster", "hcxtools", "toolsley",
 }
 
 
