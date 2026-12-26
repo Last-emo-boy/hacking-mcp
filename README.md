@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/MCP-1.0-FF61DC?style=for-the-badge&logo=anthropic&logoColor=white)](https://modelcontextprotocol.io/)
-[![License](https://img.shields.io/badge/License-MIT-00FF88?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-MITNC--1.0-00FF88?style=for-the-badge)](LICENSE)
 
 [![Tools](https://img.shields.io/badge/Tools-184-00FF88?style=flat-square)](.)
 [![Categories](https://img.shields.io/badge/Categories-20-7B61FF?style=flat-square)](.)
@@ -301,7 +301,7 @@ python -m hacking_mcp
 
 ## 📜 License & Attribution
 
-- **hacking-mcp** is licensed under [MIT](LICENSE)
+- Original **hacking-mcp** code is licensed under [MITNC-1.0](LICENSE)
 - Tool catalog (names, categories, install/run commands) derived from [Z4nzu/hackingtool](https://github.com/Z4nzu/hackingtool) (MIT License)
 - All execution, safety, WSL2, orchestration, background task, and asset management code is original
 
